@@ -1,0 +1,100 @@
+name: D7-3 Abuse Resistance Tests
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/d7-3-abuse-tests.yml"
+      - "supabase/tests/d7_3_fixture.sql"
+      - "supabase/tests/d7_3_abuse_resistance.sql"
+      - "supabase/migrations/20261111192632_platform_admin_security.sql"
+      - "supabase/migrations/20261205042100_super_admin_permission_attribution.sql"
+      - "supabase/migrations/20261205050120_can_manage_reports.sql"
+      - "supabase/migrations/20261204054152_content_reports.sql"
+  pull_request:
+    paths:
+      - ".github/workflows/d7-3-abuse-tests.yml"
+      - "supabase/tests/d7_3_fixture.sql"
+      - "supabase/tests/d7_3_abuse_resistance.sql"
+      - "supabase/migrations/20261111192632_platform_admin_security.sql"
+      - "supabase/migrations/20261205042100_super_admin_permission_attribution.sql"
+      - "supabase/migrations/20261205050120_can_manage_reports.sql"
+      - "supabase/migrations/20261204054152_content_reports.sql"
+
+permissions:
+  contents: read
+
+jobs:
+  abuse-resistance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: d7_abuse_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: d7_ci_temporary_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d d7_abuse_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGDATABASE: d7_abuse_test
+      PGUSER: postgres
+      PGPASSWORD: d7_ci_temporary_password
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Load isolated synthetic fixture
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/d7_3_fixture.sql
+
+      - name: Apply platform admin security migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261111192632_platform_admin_security.sql
+
+      - name: Seed synthetic Super Admin and anchor
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO public.platform_admins (
+              user_id, role, granted_by, grant_actor_type,
+              grant_actor_label, grant_reason
+          ) VALUES (
+              '00000000-0000-4000-8000-000000000001',
+              'super_admin',
+              NULL,
+              'operator',
+              'CI trusted database fixture',
+              'D7-3 isolated CI test bootstrap'
+          );
+
+          INSERT INTO public.platform_admin_super_admin_anchor (
+              singleton, user_id
+          ) VALUES (
+              TRUE,
+              '00000000-0000-4000-8000-000000000001'
+          );
+          SQL
+
+      - name: Apply permission attribution and bootstrap
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261205042100_super_admin_permission_attribution.sql
+
+      - name: Apply report permission helper
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261205050120_can_manage_reports.sql
+
+      - name: Apply content reports migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261204054152_content_reports.sql
+
+      - name: Run abuse resistance harness
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/d7_3_abuse_resistance.sql | tee /tmp/d7-3-abuse-tests.log
+          grep -Fq "D7-3.6 ABUSE-RESISTANCE TESTS PASSED" /tmp/d7-3-abuse-tests.log

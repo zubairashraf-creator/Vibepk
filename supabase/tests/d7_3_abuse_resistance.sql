@@ -1,0 +1,653 @@
+\set ON_ERROR_STOP on
+
+-- D7-3.6 abuse-resistance tests.
+-- Run ONLY in the isolated PostgreSQL 17 CI database.
+
+CREATE FUNCTION pg_temp.assert_true(p_value boolean, p_label text)
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF p_value IS DISTINCT FROM TRUE THEN
+        RAISE EXCEPTION 'D7 TEST FAILED: %', p_label;
+    END IF;
+END;
+$$;
+
+CREATE FUNCTION pg_temp.expect_error(
+    p_sql text,
+    p_label text,
+    p_expected text DEFAULT NULL
+)
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_message text;
+BEGIN
+    BEGIN
+        EXECUTE p_sql;
+    EXCEPTION WHEN OTHERS THEN
+        GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT;
+
+        IF p_expected IS NOT NULL
+           AND position(p_expected IN v_message) = 0 THEN
+            RAISE EXCEPTION
+                'D7 TEST FAILED: %, unexpected error: %',
+                p_label, v_message;
+        END IF;
+
+        RETURN;
+    END;
+
+    RAISE EXCEPTION 'D7 TEST FAILED: % (expected rejection)', p_label;
+END;
+$$;
+
+CREATE TEMP TABLE d7_test_results (
+    test_key text PRIMARY KEY,
+    report_id uuid
+);
+
+-- Confirm the isolated fixture and migration bootstrap.
+SELECT pg_temp.assert_true(
+    (SELECT count(*) = 4 FROM auth.users),
+    'four synthetic users exist'
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT count(*) = 3 FROM public.videos),
+    'three fixture videos exist'
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT count(*) = 1
+       FROM public.platform_admin_super_admin_anchor
+      WHERE singleton IS TRUE
+        AND user_id = '00000000-0000-4000-8000-000000000001'
+    ),
+    'Super Admin anchor points to fixture user'
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT count(*) = 7
+       FROM public.platform_admin_permissions
+      WHERE user_id = '00000000-0000-4000-8000-000000000001'
+        AND revoked_at IS NULL
+        AND grant_actor_type = 'operator'
+        AND granted_by IS NULL
+    ),
+    'seven Super Admin permissions bootstrapped with operator attribution'
+);
+
+-- Direct client table access must remain revoked.
+SELECT pg_temp.assert_true(
+    NOT has_table_privilege('anon', 'public.platform_admins', 'SELECT')
+    AND NOT has_table_privilege('authenticated', 'public.platform_admins', 'SELECT')
+    AND NOT has_table_privilege('service_role', 'public.platform_admins', 'SELECT'),
+    'platform_admins direct SELECT denied'
+);
+
+SELECT pg_temp.assert_true(
+    NOT has_table_privilege('anon', 'public.platform_admin_permissions', 'SELECT')
+    AND NOT has_table_privilege('authenticated', 'public.platform_admin_permissions', 'SELECT')
+    AND NOT has_table_privilege('service_role', 'public.platform_admin_permissions', 'SELECT'),
+    'platform_admin_permissions direct SELECT denied'
+);
+
+SELECT pg_temp.assert_true(
+    NOT has_table_privilege('anon', 'public.platform_admin_audit_logs', 'SELECT')
+    AND NOT has_table_privilege('authenticated', 'public.platform_admin_audit_logs', 'SELECT')
+    AND NOT has_table_privilege('service_role', 'public.platform_admin_audit_logs', 'SELECT'),
+    'platform_admin_audit_logs direct SELECT denied'
+);
+
+SELECT pg_temp.assert_true(
+    NOT has_table_privilege('anon', 'public.content_reports', 'SELECT')
+    AND NOT has_table_privilege('authenticated', 'public.content_reports', 'SELECT')
+    AND NOT has_table_privilege('service_role', 'public.content_reports', 'SELECT'),
+    'content_reports direct SELECT denied'
+);
+
+SELECT pg_temp.assert_true(
+    NOT has_table_privilege('anon', 'private.video_moderation', 'SELECT')
+    AND NOT has_table_privilege('authenticated', 'private.video_moderation', 'SELECT')
+    AND NOT has_table_privilege('service_role', 'private.video_moderation', 'SELECT'),
+    'video_moderation direct SELECT denied'
+);
+
+-- RPC execution is restricted to authenticated for report operations.
+SELECT pg_temp.assert_true(
+    NOT has_function_privilege('anon',
+        'public.submit_content_report(text,text,text)', 'EXECUTE')
+    AND has_function_privilege('authenticated',
+        'public.submit_content_report(text,text,text)', 'EXECUTE')
+    AND NOT has_function_privilege('service_role',
+        'public.submit_content_report(text,text,text)', 'EXECUTE'),
+    'submit report execute ACL'
+);
+
+SELECT pg_temp.assert_true(
+    has_function_privilege('authenticated',
+        'public.can_manage_reports()', 'EXECUTE')
+    AND NOT has_function_privilege('anon',
+        'public.can_manage_reports()', 'EXECUTE')
+    AND NOT has_function_privilege('service_role',
+        'public.can_manage_reports()', 'EXECUTE'),
+    'can_manage_reports execute ACL'
+);
+
+
+-- Remaining report and platform-admin RPC execution ACLs.
+
+SELECT pg_temp.assert_true(
+    NOT has_function_privilege(
+        'anon', 'public.list_content_reports(text,integer,integer)', 'EXECUTE'
+    )
+    AND has_function_privilege(
+        'authenticated', 'public.list_content_reports(text,integer,integer)', 'EXECUTE'
+    )
+    AND NOT has_function_privilege(
+        'service_role', 'public.list_content_reports(text,integer,integer)', 'EXECUTE'
+    ),
+    'list_content_reports execute ACL'
+);
+
+SELECT pg_temp.assert_true(
+    NOT has_function_privilege(
+        'anon', 'public.review_content_report(uuid,text,text)', 'EXECUTE'
+    )
+    AND has_function_privilege(
+        'authenticated', 'public.review_content_report(uuid,text,text)', 'EXECUTE'
+    )
+    AND NOT has_function_privilege(
+        'service_role', 'public.review_content_report(uuid,text,text)', 'EXECUTE'
+    ),
+    'review_content_report execute ACL'
+);
+
+SELECT pg_temp.assert_true(
+    NOT has_function_privilege(
+        'anon', 'public.list_my_content_reports(integer,integer)', 'EXECUTE'
+    )
+    AND has_function_privilege(
+        'authenticated', 'public.list_my_content_reports(integer,integer)', 'EXECUTE'
+    )
+    AND NOT has_function_privilege(
+        'service_role', 'public.list_my_content_reports(integer,integer)', 'EXECUTE'
+    ),
+    'list_my_content_reports execute ACL'
+);
+
+SELECT pg_temp.assert_true(
+    NOT has_function_privilege(
+        'anon', 'public.restore_moderated_video(uuid,text)', 'EXECUTE'
+    )
+    AND has_function_privilege(
+        'authenticated', 'public.restore_moderated_video(uuid,text)', 'EXECUTE'
+    )
+    AND NOT has_function_privilege(
+        'service_role', 'public.restore_moderated_video(uuid,text)', 'EXECUTE'
+    ),
+    'restore_moderated_video execute ACL'
+);
+
+SELECT pg_temp.assert_true(
+    NOT has_function_privilege(
+        'anon', 'public.platform_admin_grant(uuid,text[],text)', 'EXECUTE'
+    )
+    AND has_function_privilege(
+        'authenticated', 'public.platform_admin_grant(uuid,text[],text)', 'EXECUTE'
+    )
+    AND NOT has_function_privilege(
+        'service_role', 'public.platform_admin_grant(uuid,text[],text)', 'EXECUTE'
+    ),
+    'platform_admin_grant execute ACL'
+);
+
+SELECT pg_temp.assert_true(
+    NOT has_function_privilege(
+        'anon', 'public.platform_admin_revoke(uuid,text)', 'EXECUTE'
+    )
+    AND has_function_privilege(
+        'authenticated', 'public.platform_admin_revoke(uuid,text)', 'EXECUTE'
+    )
+    AND NOT has_function_privilege(
+        'service_role', 'public.platform_admin_revoke(uuid,text)', 'EXECUTE'
+    ),
+    'platform_admin_revoke execute ACL'
+);
+
+SELECT pg_temp.assert_true(
+    NOT has_function_privilege(
+        'anon', 'public.platform_admin_revoke_permission(uuid,text,text)', 'EXECUTE'
+    )
+    AND has_function_privilege(
+        'authenticated', 'public.platform_admin_revoke_permission(uuid,text,text)', 'EXECUTE'
+    )
+    AND NOT has_function_privilege(
+        'service_role', 'public.platform_admin_revoke_permission(uuid,text,text)', 'EXECUTE'
+    ),
+    'platform_admin_revoke_permission execute ACL'
+);
+
+-- Reporter submits a valid report.
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}',
+    false
+);
+
+INSERT INTO d7_test_results(test_key, report_id)
+VALUES (
+    'primary_report',
+    public.submit_content_report(
+        '10000000-0000-4000-8000-000000000001',
+        'spam',
+        'Synthetic CI report details'
+    )
+);
+
+SELECT pg_temp.expect_error(
+    $$SELECT public.submit_content_report(
+        'not-a-uuid', 'spam', NULL
+    )$$,
+    'invalid target UUID',
+    'Invalid video UUID'
+);
+
+SELECT pg_temp.expect_error(
+    $$SELECT public.submit_content_report(
+        '10000000-0000-4000-8000-000000000003',
+        'not-a-reason', NULL
+    )$$,
+    'invalid reason',
+    'Invalid report reason'
+);
+
+SELECT pg_temp.expect_error(
+    format(
+        'SELECT public.submit_content_report(%L, %L, %L)',
+        '10000000-0000-4000-8000-000000000001',
+        'spam',
+        repeat('x', 1001)
+    ),
+    'details over 1000 characters',
+    'Report details are too long'
+);
+
+SELECT pg_temp.expect_error(
+    $$SELECT public.submit_content_report(
+        '10000000-0000-4000-8000-000000000001',
+        'spam', NULL
+    )$$,
+    'duplicate active report',
+    'already reported'
+);
+
+SELECT pg_temp.expect_error(
+    $$SELECT public.submit_content_report(
+        '10000000-0000-4000-8000-000000000002',
+        'spam', NULL
+    )$$,
+    'private video report rejected',
+    'Public video not found'
+);
+
+-- Creator cannot report their own public video.
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000003","role":"authenticated"}',
+    false
+);
+
+SELECT pg_temp.expect_error(
+    $$SELECT public.submit_content_report(
+        '10000000-0000-4000-8000-000000000001',
+        'spam', NULL
+    )$$,
+    'self-report rejected',
+    'cannot report your own video'
+);
+
+-- Unauthenticated JWT role must not submit reports.
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000002","role":"anon"}',
+    false
+);
+
+SELECT pg_temp.expect_error(
+    $$SELECT public.submit_content_report(
+        '10000000-0000-4000-8000-000000000001',
+        'spam', NULL
+    )$$,
+    'anon report submission rejected',
+    'Authenticated user required'
+);
+
+-- Create ten additional public videos for an independent rate-limit actor.
+INSERT INTO public.videos (id, user_id, caption, visibility)
+SELECT
+    ('20000000-0000-4000-8000-' || lpad(n::text, 12, '0'))::uuid,
+    '00000000-0000-4000-8000-000000000003',
+    'D7 rate limit fixture ' || n,
+    'public'
+FROM generate_series(1, 10) AS n;
+
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000004","role":"authenticated"}',
+    false
+);
+
+DO $$
+DECLARE
+    n integer;
+    v_target text;
+BEGIN
+    FOR n IN 1..10 LOOP
+        v_target :=
+            '20000000-0000-4000-8000-' || lpad(n::text, 12, '0');
+
+        PERFORM public.submit_content_report(v_target, 'other', 'Rate test');
+    END LOOP;
+END;
+$$;
+
+SELECT pg_temp.expect_error(
+    $$SELECT public.submit_content_report(
+        '10000000-0000-4000-8000-000000000001',
+        'other', 'Eleventh report'
+    )$$,
+    'hourly report limit',
+    'submission limit reached'
+);
+
+-- A normal user cannot access the report queue or moderation RPCs.
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}',
+    false
+);
+
+SELECT pg_temp.expect_error(
+    $$SELECT * FROM public.list_content_reports(NULL, 50, 0)$$,
+    'ordinary user cannot list global reports',
+    'manage_reports permission required'
+);
+
+SELECT pg_temp.expect_error(
+    format(
+        'SELECT public.review_content_report(%L::uuid, %L, NULL)',
+        (SELECT report_id FROM d7_test_results WHERE test_key = 'primary_report'),
+        'actioned'
+    ),
+    'ordinary user cannot review reports',
+    'manage_reports permission required'
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT count(*) = 1
+       FROM public.list_my_content_reports(50, 0)
+      WHERE target_id = '10000000-0000-4000-8000-000000000001'),
+    'reporter can list own report'
+);
+
+-- Only the anchored Super Admin can grant permissions.
+SELECT pg_temp.expect_error(
+    $$SELECT public.platform_admin_grant(
+        '00000000-0000-4000-8000-000000000004',
+        ARRAY['manage_reports'],
+        'CI grant attempt'
+    )$$,
+    'ordinary user cannot grant platform admin',
+    'anchored Super Admin authorization required'
+);
+
+-- Super Admin grants manage_reports to the fourth fixture user.
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}',
+    false
+);
+
+SELECT public.platform_admin_grant(
+    '00000000-0000-4000-8000-000000000004',
+    ARRAY['manage_reports'],
+    'D7 isolated CI permission grant'
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT count(*) = 1
+       FROM public.platform_admin_permissions
+      WHERE user_id = '00000000-0000-4000-8000-000000000004'
+        AND permission_key = 'manage_reports'
+        AND revoked_at IS NULL
+        AND grant_actor_type = 'user'
+        AND granted_by = '00000000-0000-4000-8000-000000000001'
+    ),
+    'permission grant attribution recorded'
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT count(*) = 2
+       FROM public.platform_admin_audit_logs
+      WHERE target_user_id = '00000000-0000-4000-8000-000000000004'
+        AND action IN (
+            'platform_admin_role_granted_or_reactivated',
+            'platform_admin_permissions_replaced'
+        )),
+    'grant creates role and permission audit entries'
+);
+
+-- Newly granted manager can view and action the primary report.
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000004","role":"authenticated"}',
+    false
+);
+
+SELECT pg_temp.assert_true(
+    public.can_manage_reports(),
+    'granted manager passes permission helper'
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT count(*) = 1
+       FROM public.list_content_reports('pending', 100, 0)
+      WHERE report_id = (
+          SELECT report_id
+          FROM d7_test_results
+          WHERE test_key = 'primary_report'
+      )),
+    'authorized manager sees pending report'
+);
+
+SELECT public.review_content_report(
+    (SELECT report_id FROM d7_test_results WHERE test_key = 'primary_report'),
+    'actioned',
+    'CI moderation action'
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT visibility = 'moderation_hidden'
+       FROM public.videos
+      WHERE id = '10000000-0000-4000-8000-000000000001'),
+    'actioned report hides target video'
+);
+
+UPDATE public.videos
+   SET visibility = 'public'
+ WHERE id = '10000000-0000-4000-8000-000000000001';
+
+SELECT pg_temp.assert_true(
+    (SELECT visibility = 'moderation_hidden'
+       FROM public.videos
+      WHERE id = '10000000-0000-4000-8000-000000000001'),
+    'normal update cannot unhide actively moderated video'
+);
+
+SELECT pg_temp.expect_error(
+    format(
+        'SELECT public.review_content_report(%L::uuid, %L, NULL)',
+        (SELECT report_id FROM d7_test_results WHERE test_key = 'primary_report'),
+        'dismissed'
+    ),
+    'closed report cannot be reviewed again',
+    'already been closed'
+);
+
+SELECT pg_temp.expect_error(
+    $$SELECT public.restore_moderated_video(
+        '10000000-0000-4000-8000-000000000001',
+        'short'
+    )$$,
+    'restore requires meaningful reason',
+    'Valid restoration reason required'
+);
+
+SELECT public.restore_moderated_video(
+    '10000000-0000-4000-8000-000000000001',
+    'D7 CI verified restoration'
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT visibility = 'public'
+       FROM public.videos
+      WHERE id = '10000000-0000-4000-8000-000000000001'),
+    'restoration returns original visibility'
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT status = 'restored'
+       FROM private.video_moderation
+      WHERE video_id = '10000000-0000-4000-8000-000000000001'),
+    'moderation record marked restored'
+);
+
+-- Revoke permission and verify helper fails closed.
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}',
+    false
+);
+
+SELECT public.platform_admin_revoke_permission(
+    '00000000-0000-4000-8000-000000000004',
+    'manage_reports',
+    'D7 CI permission revoke'
+);
+
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000004","role":"authenticated"}',
+    false
+);
+
+SELECT pg_temp.assert_true(
+    NOT public.can_manage_reports(),
+    'revoked permission immediately fails helper'
+);
+
+SELECT pg_temp.expect_error(
+    $$SELECT * FROM public.list_content_reports(NULL, 50, 0)$$,
+    'revoked manager cannot list reports',
+    'manage_reports permission required'
+);
+
+-- A normal admin cannot revoke the protected Super Admin.
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000004","role":"authenticated"}',
+    false
+);
+
+SELECT pg_temp.expect_error(
+    $$SELECT public.platform_admin_revoke(
+        '00000000-0000-4000-8000-000000000001',
+        'Attempt protected revoke'
+    )$$,
+    'non-super-admin cannot revoke Super Admin',
+    'anchored Super Admin authorization required'
+);
+
+-- Anchor and audit mutation protections.
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}',
+    false
+);
+
+SELECT pg_temp.expect_error(
+    $$UPDATE public.platform_admins
+         SET role = 'platform_admin'
+       WHERE user_id = '00000000-0000-4000-8000-000000000001'$$,
+    'anchor Super Admin cannot be downgraded',
+    'cannot be downgraded'
+);
+
+SELECT pg_temp.expect_error(
+    $$UPDATE public.platform_admins
+         SET revoked_at = now()
+       WHERE user_id = '00000000-0000-4000-8000-000000000001'$$,
+    'anchor Super Admin cannot be revoked',
+    'cannot be downgraded'
+);
+
+SELECT pg_temp.expect_error(
+    $$DELETE FROM public.platform_admins
+       WHERE user_id = '00000000-0000-4000-8000-000000000001'$$,
+    'anchor Super Admin cannot be deleted',
+    'cannot be deleted'
+);
+
+SELECT pg_temp.expect_error(
+    $$DELETE FROM public.platform_admin_super_admin_anchor
+       WHERE singleton IS TRUE$$,
+    'Super Admin anchor cannot be deleted',
+    'cannot be deleted'
+);
+
+SELECT pg_temp.expect_error(
+    $$TRUNCATE public.platform_admins$$,
+    'admin registry truncate blocked',
+    'cannot be truncated'
+);
+
+SELECT pg_temp.expect_error(
+    $$TRUNCATE public.platform_admin_super_admin_anchor$$,
+    'anchor truncate blocked',
+    'cannot be truncated'
+);
+
+SELECT pg_temp.expect_error(
+    $$UPDATE public.platform_admin_audit_logs
+         SET action = 'tampered'
+       WHERE id = (
+           SELECT id
+             FROM public.platform_admin_audit_logs
+            LIMIT 1
+       )$$,
+    'audit update blocked',
+    'immutable'
+);
+
+SELECT pg_temp.expect_error(
+    $$DELETE FROM public.platform_admin_audit_logs
+       WHERE id = (
+           SELECT id
+             FROM public.platform_admin_audit_logs
+            LIMIT 1
+       )$$,
+    'audit delete blocked',
+    'immutable'
+);
+
+SELECT pg_temp.expect_error(
+    $$TRUNCATE public.platform_admin_audit_logs$$,
+    'audit truncate blocked',
+    'immutable'
+);
+
+SELECT 'D7-3.6 ABUSE-RESISTANCE TESTS PASSED' AS result;
