@@ -11,6 +11,10 @@ on:
       - "supabase/migrations/20261205042100_super_admin_permission_attribution.sql"
       - "supabase/migrations/20261205050120_can_manage_reports.sql"
       - "supabase/migrations/20261204054152_content_reports.sql"
+      - "supabase/migrations/20261206140000_content_appeals_notifications.sql"
+      - "supabase/migrations/20261206180000_social_activity_notifications.sql"
+      - "supabase/migrations/20261206193000_d7_3_2_report_triage_notifications.sql"
+      - "supabase/migrations/20261207200000_reporter_resolution_summary.sql"
   pull_request:
     paths:
       - ".github/workflows/d7-3-abuse-tests.yml"
@@ -20,6 +24,10 @@ on:
       - "supabase/migrations/20261205042100_super_admin_permission_attribution.sql"
       - "supabase/migrations/20261205050120_can_manage_reports.sql"
       - "supabase/migrations/20261204054152_content_reports.sql"
+      - "supabase/migrations/20261206140000_content_appeals_notifications.sql"
+      - "supabase/migrations/20261206180000_social_activity_notifications.sql"
+      - "supabase/migrations/20261206193000_d7_3_2_report_triage_notifications.sql"
+      - "supabase/migrations/20261207200000_reporter_resolution_summary.sql"
 
 permissions:
   contents: read
@@ -92,6 +100,18 @@ jobs:
 
       - name: Apply content reports migration
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261204054152_content_reports.sql
+
+      - name: Apply appeals and notifications migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261206140000_content_appeals_notifications.sql
+
+      - name: Apply social activity notifications migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261206180000_social_activity_notifications.sql
+
+      - name: Apply report triage notifications migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261206193000_d7_3_2_report_triage_notifications.sql
+
+      - name: Apply reporter resolution summary migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207200000_reporter_resolution_summary.sql
 
       - name: Run abuse resistance harness
         run: |

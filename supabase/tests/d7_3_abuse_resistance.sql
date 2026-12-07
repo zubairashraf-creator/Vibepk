@@ -154,16 +154,17 @@ SELECT pg_temp.assert_true(
 );
 
 SELECT pg_temp.assert_true(
-    NOT has_function_privilege(
-        'anon', 'public.review_content_report(uuid,text,text)', 'EXECUTE'
+    to_regprocedure('public.review_content_report(uuid,text,text)') IS NULL
+    AND NOT has_function_privilege(
+        'anon', 'public.review_content_report(uuid,text,text,text)', 'EXECUTE'
     )
     AND has_function_privilege(
-        'authenticated', 'public.review_content_report(uuid,text,text)', 'EXECUTE'
+        'authenticated', 'public.review_content_report(uuid,text,text,text)', 'EXECUTE'
     )
     AND NOT has_function_privilege(
-        'service_role', 'public.review_content_report(uuid,text,text)', 'EXECUTE'
+        'service_role', 'public.review_content_report(uuid,text,text,text)', 'EXECUTE'
     ),
-    'review_content_report execute ACL'
+    'review_content_report four-argument ACL and old signature removed'
 );
 
 SELECT pg_temp.assert_true(
@@ -245,6 +246,16 @@ VALUES (
         '10000000-0000-4000-8000-000000000001',
         'spam',
         'Synthetic CI report details'
+    )
+);
+
+INSERT INTO d7_test_results(test_key, report_id)
+VALUES (
+    'dismissed_report',
+    public.submit_content_report(
+        '10000000-0000-4000-8000-000000000003',
+        'other',
+        'Independent dismissed-outcome fixture'
     )
 );
 
@@ -379,7 +390,7 @@ SELECT pg_temp.expect_error(
 
 SELECT pg_temp.expect_error(
     format(
-        'SELECT public.review_content_report(%L::uuid, %L, NULL)',
+        'SELECT public.review_content_report(%L::uuid, %L, NULL, NULL)',
         (SELECT report_id FROM d7_test_results WHERE test_key = 'primary_report'),
         'actioned'
     ),
@@ -464,10 +475,102 @@ SELECT pg_temp.assert_true(
     'authorized manager sees pending report'
 );
 
+SELECT pg_temp.expect_error(
+    format(
+        'SELECT public.review_content_report(%L::uuid, %L, NULL, NULL)',
+        (SELECT report_id FROM d7_test_results WHERE test_key = 'primary_report'),
+        'actioned'
+    ),
+    'closed outcome requires public summary',
+    'public resolution summary'
+);
+
+SELECT pg_temp.expect_error(
+    format(
+        'SELECT public.review_content_report(%L::uuid, %L, NULL, %L)',
+        (SELECT report_id FROM d7_test_results WHERE test_key = 'primary_report'),
+        'in_review',
+        'This must not be public yet'
+    ),
+    'in-review outcome rejects public summary',
+    'only allowed for closed reports'
+);
+
+SELECT pg_temp.expect_error(
+    format(
+        'SELECT public.review_content_report(%L::uuid, %L, NULL, %L)',
+        (SELECT report_id FROM d7_test_results WHERE test_key = 'primary_report'),
+        'actioned',
+        repeat('x', 501)
+    ),
+    'public summary over 500 characters rejected',
+    '1 to 500 characters'
+);
+
 SELECT public.review_content_report(
     (SELECT report_id FROM d7_test_results WHERE test_key = 'primary_report'),
     'actioned',
-    'CI moderation action'
+    'CI moderation action',
+    'The reported video was reviewed and removed for violating our content rules.'
+);
+
+SELECT public.review_content_report(
+    (SELECT report_id FROM d7_test_results WHERE test_key = 'dismissed_report'),
+    'dismissed',
+    'Private CI review note',
+    'We reviewed this report and did not find a policy violation.'
+);
+
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}',
+    false
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT count(*) = 2
+       FROM public.list_my_content_reports(50, 0)),
+    'reporter sees only their two submitted reports'
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT resolution_summary =
+        'The reported video was reviewed and removed for violating our content rules.'
+       FROM public.list_my_content_reports(50, 0)
+      WHERE report_id = (
+          SELECT report_id FROM d7_test_results WHERE test_key = 'primary_report'
+      )),
+    'reporter sees actioned public resolution summary'
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT resolution_summary =
+        'We reviewed this report and did not find a policy violation.'
+       FROM public.list_my_content_reports(50, 0)
+      WHERE report_id = (
+          SELECT report_id FROM d7_test_results WHERE test_key = 'dismissed_report'
+      )),
+    'reporter sees dismissed public resolution summary'
+);
+
+SELECT pg_temp.assert_true(
+    position(
+        'review_note' IN pg_get_function_result(
+            'public.list_my_content_reports(integer,integer)'::regprocedure
+        )
+    ) = 0
+    AND position(
+        'reviewed_by' IN pg_get_function_result(
+            'public.list_my_content_reports(integer,integer)'::regprocedure
+        )
+    ) = 0,
+    'reporter RPC does not expose private review note or reviewer identity'
+);
+
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000004","role":"authenticated"}',
+    false
 );
 
 SELECT pg_temp.assert_true(
@@ -490,9 +593,10 @@ SELECT pg_temp.assert_true(
 
 SELECT pg_temp.expect_error(
     format(
-        'SELECT public.review_content_report(%L::uuid, %L, NULL)',
+        'SELECT public.review_content_report(%L::uuid, %L, NULL, %L)',
         (SELECT report_id FROM d7_test_results WHERE test_key = 'primary_report'),
-        'dismissed'
+        'dismissed',
+        'A second closure must be rejected.'
     ),
     'closed report cannot be reviewed again',
     'already been closed'
