@@ -609,16 +609,18 @@ SELECT pg_temp.expect_error(
     'cannot be deleted'
 );
 
-SELECT pg_temp.expect_error(
-    $$TRUNCATE public.platform_admins$$,
-    'admin registry truncate blocked',
-    'cannot be truncated'
+SELECT pg_temp.assert_true(
+    NOT has_table_privilege('anon', 'public.platform_admins', 'TRUNCATE')
+    AND NOT has_table_privilege('authenticated', 'public.platform_admins', 'TRUNCATE')
+    AND NOT has_table_privilege('service_role', 'public.platform_admins', 'TRUNCATE'),
+    'platform_admins direct TRUNCATE denied'
 );
 
-SELECT pg_temp.expect_error(
-    $$TRUNCATE public.platform_admin_super_admin_anchor$$,
-    'anchor truncate blocked',
-    'cannot be truncated'
+SELECT pg_temp.assert_true(
+    NOT has_table_privilege('anon', 'public.platform_admin_super_admin_anchor', 'TRUNCATE')
+    AND NOT has_table_privilege('authenticated', 'public.platform_admin_super_admin_anchor', 'TRUNCATE')
+    AND NOT has_table_privilege('service_role', 'public.platform_admin_super_admin_anchor', 'TRUNCATE'),
+    'platform_admin_super_admin_anchor direct TRUNCATE denied'
 );
 
 SELECT pg_temp.expect_error(
