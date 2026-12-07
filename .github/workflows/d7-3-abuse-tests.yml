@@ -12,7 +12,6 @@ on:
       - "supabase/migrations/20261205050120_can_manage_reports.sql"
       - "supabase/migrations/20261204054152_content_reports.sql"
       - "supabase/migrations/20261206140000_content_appeals_notifications.sql"
-      - "supabase/migrations/20261206180000_social_activity_notifications.sql"
       - "supabase/migrations/20261206193000_d7_3_2_report_triage_notifications.sql"
       - "supabase/migrations/20261207200000_reporter_resolution_summary.sql"
   pull_request:
@@ -25,7 +24,6 @@ on:
       - "supabase/migrations/20261205050120_can_manage_reports.sql"
       - "supabase/migrations/20261204054152_content_reports.sql"
       - "supabase/migrations/20261206140000_content_appeals_notifications.sql"
-      - "supabase/migrations/20261206180000_social_activity_notifications.sql"
       - "supabase/migrations/20261206193000_d7_3_2_report_triage_notifications.sql"
       - "supabase/migrations/20261207200000_reporter_resolution_summary.sql"
 
@@ -104,8 +102,6 @@ jobs:
       - name: Apply appeals and notifications migration
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261206140000_content_appeals_notifications.sql
 
-      - name: Apply social activity notifications migration
-        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261206180000_social_activity_notifications.sql
 
       - name: Apply report triage notifications migration
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261206193000_d7_3_2_report_triage_notifications.sql
