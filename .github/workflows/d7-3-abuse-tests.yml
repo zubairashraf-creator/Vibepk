@@ -14,6 +14,8 @@ on:
       - "supabase/migrations/20261206140000_content_appeals_notifications.sql"
       - "supabase/migrations/20261206193000_d7_3_2_report_triage_notifications.sql"
       - "supabase/migrations/20261207200000_reporter_resolution_summary.sql"
+      - "supabase/migrations/20261208050000_d7_4_public_table_acl_hardening.sql"
+      - "supabase/tests/d7_4_public_table_acl.sql"
   pull_request:
     paths:
       - ".github/workflows/d7-3-abuse-tests.yml"
@@ -26,6 +28,8 @@ on:
       - "supabase/migrations/20261206140000_content_appeals_notifications.sql"
       - "supabase/migrations/20261206193000_d7_3_2_report_triage_notifications.sql"
       - "supabase/migrations/20261207200000_reporter_resolution_summary.sql"
+      - "supabase/migrations/20261208050000_d7_4_public_table_acl_hardening.sql"
+      - "supabase/tests/d7_4_public_table_acl.sql"
 
 permissions:
   contents: read
@@ -109,8 +113,36 @@ jobs:
       - name: Apply reporter resolution summary migration
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207200000_reporter_resolution_summary.sql
 
+      - name: Verify D7-4 fixture reproduces column ACL exposure
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT (
+              has_column_privilege('anon', 'public."Profiles"', 'username', 'INSERT')
+              AND has_column_privilege('anon', 'public."Profiles"', 'username', 'UPDATE')
+              AND has_column_privilege('anon', 'public."Profiles"', 'username', 'REFERENCES')
+              AND has_column_privilege('anon', 'public.videos', 'visibility', 'INSERT')
+              AND has_column_privilege('anon', 'public.videos', 'visibility', 'UPDATE')
+              AND has_column_privilege('anon', 'public.videos', 'visibility', 'REFERENCES')
+              AND has_column_privilege('authenticated', 'public."Profiles"', 'username', 'REFERENCES')
+              AND has_column_privilege('authenticated', 'public.videos', 'visibility', 'REFERENCES')
+            ) THEN
+              RAISE EXCEPTION 'D7-4 fixture failed to reproduce column ACL exposure';
+            END IF;
+          END
+          $$;
+          SQL
+
+      - name: Apply D7-4 public table ACL hardening
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261208050000_d7_4_public_table_acl_hardening.sql
+
+
       - name: Run abuse resistance harness
         run: |
           set -euo pipefail
           psql -v ON_ERROR_STOP=1 -f supabase/tests/d7_3_abuse_resistance.sql | tee /tmp/d7-3-abuse-tests.log
           grep -Fq "D7-3.6 ABUSE-RESISTANCE TESTS PASSED" /tmp/d7-3-abuse-tests.log
+
+      - name: Run D7-4 public table ACL tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/d7_4_public_table_acl.sql

@@ -74,6 +74,33 @@ CREATE TABLE public.videos (
     category text NOT NULL DEFAULT 'general'
 );
 
+-- Reproduce the production column-level ACL exposure for D7-4.
+GRANT INSERT (
+    id, username, display_name, avatar_url, bio, created_at, updated_at
+), UPDATE (
+    id, username, display_name, avatar_url, bio, created_at, updated_at
+), REFERENCES (
+    id, username, display_name, avatar_url, bio, created_at, updated_at
+)
+ON TABLE public."Profiles"
+TO anon, authenticated;
+
+GRANT INSERT (
+    id, user_id, video_url, "thumbnail-url", caption, created_at,
+    likes_count, "comments-count", views_count, "updated-at",
+    visibility, storage_bucket, storage_path, category
+), UPDATE (
+    id, user_id, video_url, "thumbnail-url", caption, created_at,
+    likes_count, "comments-count", views_count, "updated-at",
+    visibility, storage_bucket, storage_path, category
+), REFERENCES (
+    id, user_id, video_url, "thumbnail-url", caption, created_at,
+    likes_count, "comments-count", views_count, "updated-at",
+    visibility, storage_bucket, storage_path, category
+)
+ON TABLE public.videos
+TO anon, authenticated;
+
 -- Stable synthetic identities; no production users or data.
 INSERT INTO auth.users (id) VALUES
     ('00000000-0000-4000-8000-000000000001'),
