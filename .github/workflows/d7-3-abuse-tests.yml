@@ -15,7 +15,9 @@ on:
       - "supabase/migrations/20261206193000_d7_3_2_report_triage_notifications.sql"
       - "supabase/migrations/20261207200000_reporter_resolution_summary.sql"
       - "supabase/migrations/20261208050000_d7_4_public_table_acl_hardening.sql"
+      - "supabase/migrations/20261208070000_profile_views.sql"
       - "supabase/tests/d7_4_public_table_acl.sql"
+      - "supabase/tests/d7_4_profile_views.sql"
   pull_request:
     paths:
       - ".github/workflows/d7-3-abuse-tests.yml"
@@ -29,7 +31,9 @@ on:
       - "supabase/migrations/20261206193000_d7_3_2_report_triage_notifications.sql"
       - "supabase/migrations/20261207200000_reporter_resolution_summary.sql"
       - "supabase/migrations/20261208050000_d7_4_public_table_acl_hardening.sql"
+      - "supabase/migrations/20261208070000_profile_views.sql"
       - "supabase/tests/d7_4_public_table_acl.sql"
+      - "supabase/tests/d7_4_profile_views.sql"
 
 permissions:
   contents: read
@@ -137,6 +141,8 @@ jobs:
       - name: Apply D7-4 public table ACL hardening
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261208050000_d7_4_public_table_acl_hardening.sql
 
+      - name: Apply D7-4 Profile Views migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261208070000_profile_views.sql
 
       - name: Run abuse resistance harness
         run: |
@@ -146,3 +152,6 @@ jobs:
 
       - name: Run D7-4 public table ACL tests
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/d7_4_public_table_acl.sql
+
+      - name: Run D7-4 Profile Views security tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/d7_4_profile_views.sql

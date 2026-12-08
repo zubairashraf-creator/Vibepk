@@ -46,6 +46,17 @@ AS $$
     )::uuid
 $$;
 
+CREATE TABLE public.blocked_users (
+    blocker_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    blocked_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (blocker_id, blocked_id),
+    CHECK (blocker_id <> blocked_id)
+);
+
+ALTER TABLE public.blocked_users ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.blocked_users FROM PUBLIC, anon, authenticated;
+
 CREATE TABLE public."Profiles" (
     id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
     username text NOT NULL UNIQUE,
