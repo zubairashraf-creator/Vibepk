@@ -146,4 +146,12 @@ SELECT pg_temp.assert_true(
     'expired view refreshes after 30 days'
 );
 
+-- Keep this isolated test's synthetic block relationships from leaking
+-- into later security suites that reuse the same fixture identities.
+DELETE FROM public.blocked_users
+WHERE (blocker_id = '00000000-0000-4000-8000-000000000004'
+       AND blocked_id = '00000000-0000-4000-8000-000000000003')
+   OR (blocker_id = '00000000-0000-4000-8000-000000000003'
+       AND blocked_id = '00000000-0000-4000-8000-000000000002');
+
 \echo 'D7-4 PROFILE VIEWS SECURITY TESTS PASSED'
