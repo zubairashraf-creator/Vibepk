@@ -203,7 +203,8 @@ SELECT set_config(
 );
 -- Temporary CI diagnostic: inspect owner authorization before assertion.
 SELECT
-    auth.uid() AS current_auth_uid,
+    current_setting('request.jwt.claim.sub', true)::uuid
+        AS current_auth_uid,
     current_setting('request.jwt.claim.sub', true) AS jwt_subject,
     (SELECT p.is_private FROM public."Profiles" p
      WHERE p.id = '00000000-0000-4000-8000-000000000003') AS creator_is_private,
