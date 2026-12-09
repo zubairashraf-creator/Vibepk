@@ -151,3 +151,200 @@ INSERT INTO public.videos (id, user_id, caption, visibility) VALUES
      '00000000-0000-4000-8000-000000000003', 'D7 private test video', 'private'),
     ('10000000-0000-4000-8000-000000000003',
      '00000000-0000-4000-8000-000000000004', 'D7 second creator video', 'public');
+
+-- D7-4 content privacy baseline: mirror the verified production schema.
+CREATE TABLE public.photo_posts (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id uuid NOT NULL REFERENCES public."Profiles"(id) ON DELETE CASCADE,
+    photo_url text NOT NULL,
+    caption text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    likes_count bigint NOT NULL DEFAULT 0,
+    comments_count bigint NOT NULL DEFAULT 0,
+    views_count bigint NOT NULL DEFAULT 0
+);
+
+CREATE TABLE public.comments (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    "user-id" uuid NOT NULL REFERENCES public."Profiles"(id) ON DELETE CASCADE,
+    "video-id" uuid REFERENCES public.videos(id) ON DELETE CASCADE,
+    content text,
+    created_at timestamptz DEFAULT now(),
+    "parent-comment-id" uuid REFERENCES public.comments(id) ON DELETE CASCADE
+);
+
+ALTER TABLE public.videos ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.photo_posts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.comments ENABLE ROW LEVEL SECURITY;
+
+GRANT USAGE ON SCHEMA private TO anon, authenticated;
+GRANT SELECT ON public.videos, public.photo_posts, public.comments TO anon, authenticated;
+GRANT INSERT, DELETE ON public.comments TO authenticated;
+
+-- Production block helper baseline.
+CREATE OR REPLACE FUNCTION private.users_are_blocked(
+    p_user_a uuid,
+    p_user_b uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+    SELECT CASE
+        WHEN p_user_a IS NULL OR p_user_b IS NULL THEN false
+        ELSE EXISTS (
+            SELECT 1
+            FROM public.blocked_users b
+            WHERE (b.blocker_id = p_user_a AND b.blocked_id = p_user_b)
+               OR (b.blocker_id = p_user_b AND b.blocked_id = p_user_a)
+        )
+    END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.current_user_has_block_relationship(
+    p_target_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+    SELECT private.users_are_blocked(auth.uid(), p_target_id);
+$function$;
+
+CREATE OR REPLACE FUNCTION private.can_comment_on_video(p_video_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+    SELECT EXISTS (
+        SELECT 1
+        FROM public.videos v
+        WHERE v.id = p_video_id
+          AND (v.visibility = 'public' OR v.user_id = auth.uid())
+          AND NOT private.users_are_blocked(auth.uid(), v.user_id)
+    );
+$function$;
+
+CREATE OR REPLACE FUNCTION private.can_view_comment(
+    p_comment_user_id uuid,
+    p_video_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+    SELECT
+        NOT private.users_are_blocked(auth.uid(), p_comment_user_id)
+        AND EXISTS (
+            SELECT 1
+            FROM public.videos v
+            WHERE v.id = p_video_id
+              AND (v.visibility = 'public' OR v.user_id = auth.uid())
+              AND NOT private.users_are_blocked(auth.uid(), v.user_id)
+        );
+$function$;
+
+CREATE OR REPLACE FUNCTION private.can_view_photo_post(p_creator_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+    SELECT NOT private.users_are_blocked(auth.uid(), p_creator_id);
+$function$;
+
+REVOKE ALL ON FUNCTION private.users_are_blocked(uuid, uuid)
+FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION private.users_are_blocked(uuid, uuid) TO postgres;
+
+GRANT EXECUTE ON FUNCTION private.current_user_has_block_relationship(uuid)
+TO authenticated;
+GRANT EXECUTE ON FUNCTION private.can_comment_on_video(uuid)
+TO authenticated;
+GRANT EXECUTE ON FUNCTION private.can_view_comment(uuid, uuid)
+TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION private.can_view_photo_post(uuid)
+TO anon, authenticated;
+
+-- Reproduce the existing production SELECT policies.
+CREATE POLICY "Users can view public videos or their own"
+ON public.videos
+FOR SELECT TO public
+USING (visibility = 'public' OR auth.uid() = user_id);
+
+CREATE POLICY "Blocked accounts restrict video visibility"
+ON public.videos
+AS RESTRICTIVE
+FOR SELECT TO authenticated
+USING (
+    user_id = auth.uid()
+    OR NOT private.current_user_has_block_relationship(user_id)
+);
+
+CREATE POLICY "Moderated videos are hidden"
+ON public.videos
+AS RESTRICTIVE
+FOR SELECT TO public
+USING (visibility <> 'moderation_hidden');
+
+CREATE POLICY "Photo posts are viewable by everyone"
+ON public.photo_posts
+FOR SELECT TO public
+USING (true);
+
+CREATE POLICY "Blocked accounts restrict photo post visibility"
+ON public.photo_posts
+AS RESTRICTIVE
+FOR SELECT TO authenticated
+USING (private.can_view_photo_post(user_id));
+
+CREATE POLICY "Comments are viewable by everyone"
+ON public.comments
+FOR SELECT TO anon, authenticated
+USING (true);
+
+CREATE POLICY "Blocked accounts restrict comment visibility"
+ON public.comments
+AS RESTRICTIVE
+FOR SELECT TO authenticated
+USING (private.can_view_comment("user-id", "video-id"));
+
+CREATE POLICY "Users can create their own comments"
+ON public.comments
+FOR INSERT TO authenticated
+WITH CHECK (
+    auth.uid() = "user-id"
+    AND private.can_comment_on_video("video-id")
+);
+
+CREATE POLICY "Blocked accounts restrict comment creation"
+ON public.comments
+AS RESTRICTIVE
+FOR INSERT TO authenticated
+WITH CHECK (private.can_comment_on_video("video-id"));
+
+CREATE POLICY "Users can delete their own comments"
+ON public.comments
+FOR DELETE TO authenticated
+USING (auth.uid() = "user-id");
+
+INSERT INTO public.photo_posts (id, user_id, photo_url, caption) VALUES
+    ('20000000-0000-4000-8000-000000000001',
+     '00000000-0000-4000-8000-000000000003',
+     'fixture/photo-creator-3.jpg', 'D7 private creator photo');
+
+INSERT INTO public.comments (id, "user-id", "video-id", content) VALUES
+    ('30000000-0000-4000-8000-000000000001',
+     '00000000-0000-4000-8000-000000000003',
+     '10000000-0000-4000-8000-000000000001',
+     'D7 private creator comment');

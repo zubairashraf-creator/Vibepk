@@ -20,6 +20,8 @@ on:
       - "supabase/tests/d7_4_profile_views.sql"
       - "supabase/migrations/20261209060000_d7_4_private_accounts_follow_requests.sql"
       - "supabase/tests/d7_4_private_accounts_follow_requests.sql"
+      - "supabase/migrations/20261209070000_d7_4_private_content_rls.sql"
+      - "supabase/tests/d7_4_private_content_rls.sql"
   pull_request:
     paths:
       - ".github/workflows/d7-3-abuse-tests.yml"
@@ -38,6 +40,8 @@ on:
       - "supabase/tests/d7_4_profile_views.sql"
       - "supabase/migrations/20261209060000_d7_4_private_accounts_follow_requests.sql"
       - "supabase/tests/d7_4_private_accounts_follow_requests.sql"
+      - "supabase/migrations/20261209070000_d7_4_private_content_rls.sql"
+      - "supabase/tests/d7_4_private_content_rls.sql"
 
 permissions:
   contents: read
@@ -165,3 +169,9 @@ jobs:
 
       - name: Run D7-4 private accounts and follow requests security tests
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/d7_4_private_accounts_follow_requests.sql
+
+      - name: Apply D7-4 private content RLS migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261209070000_d7_4_private_content_rls.sql
+
+      - name: Run D7-4 private content RLS security tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/d7_4_private_content_rls.sql
