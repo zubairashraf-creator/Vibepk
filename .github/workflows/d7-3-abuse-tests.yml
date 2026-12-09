@@ -21,7 +21,9 @@ on:
       - "supabase/migrations/20261209060000_d7_4_private_accounts_follow_requests.sql"
       - "supabase/tests/d7_4_private_accounts_follow_requests.sql"
       - "supabase/migrations/20261209070000_d7_4_private_content_rls.sql"
+      - "supabase/migrations/20261209080000_d7_4_follow_request_listing_privacy.sql"
       - "supabase/tests/d7_4_private_content_rls.sql"
+      - "supabase/tests/d7_4_follow_request_listing_privacy.sql"
   pull_request:
     paths:
       - ".github/workflows/d7-3-abuse-tests.yml"
@@ -42,6 +44,8 @@ on:
       - "supabase/tests/d7_4_private_accounts_follow_requests.sql"
       - "supabase/migrations/20261209070000_d7_4_private_content_rls.sql"
       - "supabase/tests/d7_4_private_content_rls.sql"
+      - "supabase/migrations/20261209080000_d7_4_follow_request_listing_privacy.sql"
+      - "supabase/tests/d7_4_follow_request_listing_privacy.sql"
 
 permissions:
   contents: read
@@ -175,3 +179,9 @@ jobs:
 
       - name: Run D7-4 private content RLS security tests
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/d7_4_private_content_rls.sql
+
+      - name: Apply D7-4 follow request listing and privacy migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261209080000_d7_4_follow_request_listing_privacy.sql
+
+      - name: Run D7-4 follow request listing and privacy security tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/d7_4_follow_request_listing_privacy.sql
