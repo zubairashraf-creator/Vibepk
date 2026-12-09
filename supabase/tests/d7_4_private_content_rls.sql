@@ -37,15 +37,56 @@ VALUES (
 )
 ON CONFLICT ("follower-id", "following-id") DO NOTHING;
 
--- Add a moderation-hidden row to verify the existing restriction survives.
+-- Seed a trusted moderation decision. Normal inserts cannot assign the
+-- reserved moderation_hidden visibility; the moderation trigger enforces it.
 INSERT INTO public.videos (id, user_id, caption, visibility)
 VALUES (
     '10000000-0000-4000-8000-000000000004',
     '00000000-0000-4000-8000-000000000003',
     'D7 moderation-hidden video',
-    'moderation_hidden'
+    'public'
 )
 ON CONFLICT (id) DO NOTHING;
+
+WITH report AS (
+    INSERT INTO public.content_reports (
+        reporter_user_id, target_type, target_id, target_owner_user_id,
+        reason, status, reviewed_by, reviewed_at
+    )
+    VALUES (
+        '00000000-0000-4000-8000-000000000002',
+        'video',
+        '10000000-0000-4000-8000-000000000004',
+        '00000000-0000-4000-8000-000000000003',
+        'other',
+        'actioned',
+        '00000000-0000-4000-8000-000000000001',
+        now()
+    )
+    RETURNING id
+)
+INSERT INTO private.video_moderation (
+    video_id, report_id, previous_visibility, status, moderated_by
+)
+SELECT
+    '10000000-0000-4000-8000-000000000004',
+    id,
+    'public',
+    'removed',
+    '00000000-0000-4000-8000-000000000001'
+FROM report;
+
+-- The moderation trigger must enforce the reserved hidden state.
+UPDATE public.videos
+SET visibility = 'public'
+WHERE id = '10000000-0000-4000-8000-000000000004';
+
+SELECT pg_temp.assert_true(
+    (SELECT visibility = 'moderation_hidden'
+     FROM public.videos
+     WHERE id = '10000000-0000-4000-8000-000000000004'),
+    'trusted moderation state enforces hidden visibility'
+);
 
 SELECT pg_temp.assert_true(
     has_function_privilege(
