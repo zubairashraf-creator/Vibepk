@@ -291,12 +291,6 @@ USING (
     OR NOT private.current_user_has_block_relationship(user_id)
 );
 
-CREATE POLICY "Moderated videos are hidden"
-ON public.videos
-AS RESTRICTIVE
-FOR SELECT TO public
-USING (visibility <> 'moderation_hidden');
-
 CREATE POLICY "Photo posts are viewable by everyone"
 ON public.photo_posts
 FOR SELECT TO public
