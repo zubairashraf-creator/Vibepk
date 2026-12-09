@@ -201,39 +201,17 @@ SELECT set_config(
     'request.jwt.claim.sub',
     '00000000-0000-4000-8000-000000000003', false
 );
--- Temporary CI diagnostic: inspect owner authorization before assertion.
-SELECT
-    current_setting('request.jwt.claim.sub', true)::uuid
-        AS current_auth_uid,
-    current_setting('request.jwt.claim.sub', true) AS jwt_subject,
-    (SELECT p.is_private FROM public."Profiles" p
-     WHERE p.id = '00000000-0000-4000-8000-000000000003') AS creator_is_private,
-    private.current_user_has_block_relationship(
-        '00000000-0000-4000-8000-000000000003'
-    ) AS owner_has_block_relationship,
-    private.can_view_creator_content(
-        '00000000-0000-4000-8000-000000000003'
-    ) AS helper_allows_owner,
-    (SELECT count(*) FROM public.videos
-     WHERE user_id = '00000000-0000-4000-8000-000000000003') AS visible_video_count,
-    (SELECT count(*) FROM public.videos
-     WHERE user_id = '00000000-0000-4000-8000-000000000003'
-       AND visibility = 'public') AS visible_public_count,
-    (SELECT count(*) FROM public.videos
-     WHERE user_id = '00000000-0000-4000-8000-000000000003'
-       AND visibility = 'private') AS visible_private_count,
-    (SELECT count(*) FROM public.videos
-     WHERE user_id = '00000000-0000-4000-8000-000000000003'
-       AND visibility = 'moderation_hidden') AS visible_moderation_hidden_count,
-    (SELECT count(*) FROM public.videos
-     WHERE user_id = '00000000-0000-4000-8000-000000000003'
-       AND visibility IN ('public', 'private')) AS visible_normal_count;
-
 SELECT pg_temp.assert_true(
     (SELECT count(*) = 2 FROM public.videos
      WHERE user_id = '00000000-0000-4000-8000-000000000003'
-       AND visibility IN ('public', 'private')),
-    'owner sees own public and private videos'
+       AND (
+           (id = '10000000-0000-4000-8000-000000000001'
+            AND visibility = 'public')
+           OR
+           (id = '10000000-0000-4000-8000-000000000002'
+            AND visibility = 'private')
+       )),
+    'owner sees own public and private fixture videos'
 );
 SELECT pg_temp.assert_true(
     (SELECT count(*) = 0 FROM public.videos
