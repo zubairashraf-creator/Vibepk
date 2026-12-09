@@ -201,6 +201,21 @@ SELECT set_config(
     'request.jwt.claim.sub',
     '00000000-0000-4000-8000-000000000003', false
 );
+-- Temporary CI diagnostic: inspect owner authorization before assertion.
+SELECT
+    auth.uid() AS current_auth_uid,
+    current_setting('request.jwt.claim.sub', true) AS jwt_subject,
+    (SELECT p.is_private FROM public."Profiles" p
+     WHERE p.id = '00000000-0000-4000-8000-000000000003') AS creator_is_private,
+    private.current_user_has_block_relationship(
+        '00000000-0000-4000-8000-000000000003'
+    ) AS owner_has_block_relationship,
+    private.can_view_creator_content(
+        '00000000-0000-4000-8000-000000000003'
+    ) AS helper_allows_owner,
+    (SELECT count(*) FROM public.videos
+     WHERE user_id = '00000000-0000-4000-8000-000000000003') AS visible_video_count;
+
 SELECT pg_temp.assert_true(
     (SELECT count(*) = 2 FROM public.videos
      WHERE user_id = '00000000-0000-4000-8000-000000000003'
