@@ -85,6 +85,25 @@ CREATE TABLE public.videos (
     category text NOT NULL DEFAULT 'general'
 );
 
+-- Production-compatible social follows table for D7-4 tests.
+CREATE TABLE public.follows (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    "follower-id" uuid NOT NULL REFERENCES public."Profiles"(id) ON DELETE CASCADE,
+    "following-id" uuid NOT NULL REFERENCES public."Profiles"(id) ON DELETE CASCADE,
+    "created-at" timestamptz DEFAULT now(),
+    CONSTRAINT follows_follower_following_unique
+        UNIQUE ("follower-id", "following-id"),
+    CONSTRAINT follows_no_self CHECK ("follower-id" <> "following-id")
+);
+
+ALTER TABLE public.follows ENABLE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT, DELETE ON public.follows TO authenticated;
+
+CREATE POLICY "Users can create their own follows"
+ON public.follows
+FOR INSERT TO authenticated
+WITH CHECK ("follower-id" = auth.uid());
+
 -- Reproduce the production column-level ACL exposure for D7-4.
 GRANT INSERT (
     id, username, display_name, avatar_url, bio, created_at, updated_at

@@ -18,6 +18,8 @@ on:
       - "supabase/migrations/20261208070000_profile_views.sql"
       - "supabase/tests/d7_4_public_table_acl.sql"
       - "supabase/tests/d7_4_profile_views.sql"
+      - "supabase/migrations/20261209060000_d7_4_private_accounts_follow_requests.sql"
+      - "supabase/tests/d7_4_private_accounts_follow_requests.sql"
   pull_request:
     paths:
       - ".github/workflows/d7-3-abuse-tests.yml"
@@ -34,6 +36,8 @@ on:
       - "supabase/migrations/20261208070000_profile_views.sql"
       - "supabase/tests/d7_4_public_table_acl.sql"
       - "supabase/tests/d7_4_profile_views.sql"
+      - "supabase/migrations/20261209060000_d7_4_private_accounts_follow_requests.sql"
+      - "supabase/tests/d7_4_private_accounts_follow_requests.sql"
 
 permissions:
   contents: read
@@ -155,3 +159,9 @@ jobs:
 
       - name: Run D7-4 Profile Views security tests
         run: psql -v ON_ERROR_STOP=1 -f supabase/tests/d7_4_profile_views.sql
+
+      - name: Apply D7-4 private accounts and follow requests migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261209060000_d7_4_private_accounts_follow_requests.sql
+
+      - name: Run D7-4 private accounts and follow requests security tests
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/d7_4_private_accounts_follow_requests.sql
