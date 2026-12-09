@@ -215,7 +215,19 @@ SELECT
         '00000000-0000-4000-8000-000000000003'
     ) AS helper_allows_owner,
     (SELECT count(*) FROM public.videos
-     WHERE user_id = '00000000-0000-4000-8000-000000000003') AS visible_video_count;
+     WHERE user_id = '00000000-0000-4000-8000-000000000003') AS visible_video_count,
+    (SELECT count(*) FROM public.videos
+     WHERE user_id = '00000000-0000-4000-8000-000000000003'
+       AND visibility = 'public') AS visible_public_count,
+    (SELECT count(*) FROM public.videos
+     WHERE user_id = '00000000-0000-4000-8000-000000000003'
+       AND visibility = 'private') AS visible_private_count,
+    (SELECT count(*) FROM public.videos
+     WHERE user_id = '00000000-0000-4000-8000-000000000003'
+       AND visibility = 'moderation_hidden') AS visible_moderation_hidden_count,
+    (SELECT count(*) FROM public.videos
+     WHERE user_id = '00000000-0000-4000-8000-000000000003'
+       AND visibility IN ('public', 'private')) AS visible_normal_count;
 
 SELECT pg_temp.assert_true(
     (SELECT count(*) = 2 FROM public.videos
