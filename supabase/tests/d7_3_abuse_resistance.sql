@@ -630,6 +630,34 @@ SELECT pg_temp.assert_true(
     'moderation record marked restored'
 );
 
+-- The anchored Super Admin cannot revoke their own permissions.
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}',
+    false
+);
+
+SELECT pg_temp.expect_error(
+    $$SELECT public.platform_admin_revoke_permission(
+        '00000000-0000-4000-8000-000000000001',
+        'manage_reports',
+        'D7 CI self-lockout prevention'
+    )$$,
+    'anchored Super Admin cannot revoke own permission',
+    'Anchored Super Admin permissions cannot be revoked'
+);
+
+SELECT pg_temp.assert_true(
+    (
+        SELECT count(*) = 1
+          FROM public.platform_admin_permissions
+         WHERE user_id = '00000000-0000-4000-8000-000000000001'
+           AND permission_key = 'manage_reports'
+           AND revoked_at IS NULL
+    ),
+    'Super Admin manage_reports remains active after rejected self-revocation'
+);
+
 -- Revoke permission and verify helper fails closed.
 SELECT set_config(
     'request.jwt.claims',

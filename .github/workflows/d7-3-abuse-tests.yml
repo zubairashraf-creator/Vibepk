@@ -25,6 +25,7 @@ on:
       - "supabase/tests/d7_4_private_content_rls.sql"
       - "supabase/tests/d7_4_follow_request_listing_privacy.sql"
       - "supabase/migrations/20261209090000_d7_4_profile_immutable_columns.sql"
+      - "supabase/migrations/20261210003500_d7_5_protect_super_admin_permissions.sql"
       - "supabase/tests/d7_4_profile_immutable_columns.sql"
   pull_request:
     paths:
@@ -49,6 +50,7 @@ on:
       - "supabase/migrations/20261209080000_d7_4_follow_request_listing_privacy.sql"
       - "supabase/tests/d7_4_follow_request_listing_privacy.sql"
       - "supabase/migrations/20261209090000_d7_4_profile_immutable_columns.sql"
+      - "supabase/migrations/20261210003500_d7_5_protect_super_admin_permissions.sql"
       - "supabase/tests/d7_4_profile_immutable_columns.sql"
 
 permissions:
@@ -159,6 +161,9 @@ jobs:
 
       - name: Apply D7-4 Profile Views migration
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261208070000_profile_views.sql
+
+      - name: Apply D7-5 Super Admin permission protection
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261210003500_d7_5_protect_super_admin_permissions.sql
 
       - name: Run abuse resistance harness
         run: |
