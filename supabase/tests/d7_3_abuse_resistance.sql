@@ -913,4 +913,181 @@ SELECT pg_temp.expect_error(
     'immutable'
 );
 
+
+-- D7-6 audit-history RPC: real authenticated database-role enforcement.
+
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}',
+    false
+);
+
+SET ROLE authenticated;
+
+DO $$
+DECLARE
+    v_count integer;
+BEGIN
+    SELECT count(*) INTO v_count
+      FROM public.get_platform_admin_audit_logs(50, 0);
+
+    IF v_count < 1 THEN
+        RAISE EXCEPTION 'D7 TEST FAILED: anchored Super Admin audit read';
+    END IF;
+
+    SELECT count(*) INTO v_count
+      FROM public.get_platform_admin_audit_logs(1, 0);
+
+    IF v_count <> 1 THEN
+        RAISE EXCEPTION 'D7 TEST FAILED: audit pagination limit';
+    END IF;
+
+    SELECT count(*) INTO v_count
+      FROM public.get_platform_admin_audit_logs(1, 1);
+
+    IF v_count <> 1 THEN
+        RAISE EXCEPTION 'D7 TEST FAILED: audit pagination offset';
+    END IF;
+END;
+$$;
+
+RESET ROLE;
+
+-- Super Admin grants the dedicated audit permission to fixture Platform Admin.
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}',
+    false
+);
+
+SELECT public.platform_admin_grant(
+    '00000000-0000-4000-8000-000000000004',
+    ARRAY['view_audit_logs'],
+    'D7-6 isolated CI audit access'
+);
+
+SET ROLE authenticated;
+
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000004","role":"authenticated"}',
+    false
+);
+
+DO $$
+DECLARE
+    v_count integer;
+BEGIN
+    SELECT count(*) INTO v_count
+      FROM public.get_platform_admin_audit_logs(50, 0);
+
+    IF v_count < 1 THEN
+        RAISE EXCEPTION 'D7 TEST FAILED: permitted Platform Admin audit read';
+    END IF;
+END;
+$$;
+
+RESET ROLE;
+
+-- Ordinary authenticated user must not read audit history.
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}',
+    false
+);
+
+SET ROLE authenticated;
+
+DO $$
+BEGIN
+    PERFORM *
+      FROM public.get_platform_admin_audit_logs(50, 0);
+
+    RAISE EXCEPTION 'D7 TEST FAILED: ordinary user audit read was allowed';
+EXCEPTION
+    WHEN SQLSTATE '42501' THEN
+        NULL;
+END;
+$$;
+
+RESET ROLE;
+
+-- Revoke the dedicated permission and verify access is immediately denied.
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}',
+    false
+);
+
+SELECT public.platform_admin_revoke_permission(
+    '00000000-0000-4000-8000-000000000004',
+    'view_audit_logs',
+    'D7-6 CI audit access revocation'
+);
+
+SET ROLE authenticated;
+
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000004","role":"authenticated"}',
+    false
+);
+
+DO $$
+BEGIN
+    PERFORM *
+      FROM public.get_platform_admin_audit_logs(50, 0);
+
+    RAISE EXCEPTION 'D7 TEST FAILED: revoked audit permission still allowed access';
+EXCEPTION
+    WHEN SQLSTATE '42501' THEN
+        NULL;
+END;
+$$;
+
+RESET ROLE;
+
+-- Invalid pagination must be rejected.
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}',
+    false
+);
+
+SET ROLE authenticated;
+
+DO $$
+BEGIN
+    PERFORM *
+      FROM public.get_platform_admin_audit_logs(101, 0);
+
+    RAISE EXCEPTION 'D7 TEST FAILED: invalid audit pagination was accepted';
+EXCEPTION
+    WHEN SQLSTATE '22023' THEN
+        NULL;
+END;
+$$;
+
+RESET ROLE;
+
+SELECT pg_temp.assert_true(
+    has_function_privilege(
+        'authenticated',
+        'public.get_platform_admin_audit_logs(integer,integer)',
+        'EXECUTE'
+    )
+    AND NOT has_function_privilege(
+        'anon',
+        'public.get_platform_admin_audit_logs(integer,integer)',
+        'EXECUTE'
+    )
+    AND NOT has_function_privilege(
+        'service_role',
+        'public.get_platform_admin_audit_logs(integer,integer)',
+        'EXECUTE'
+    ),
+    'audit RPC execute ACL restricted to authenticated'
+);
+
+
 SELECT 'D7-3.6 ABUSE-RESISTANCE TESTS PASSED' AS result;

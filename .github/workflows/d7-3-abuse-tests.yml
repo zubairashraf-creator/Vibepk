@@ -18,6 +18,7 @@ on:
       - "supabase/migrations/20261208070000_profile_views.sql"
       - "supabase/migrations/20261210003500_d7_5_protect_super_admin_permissions.sql"
       - "supabase/migrations/20261211070000_d7_6_audit_actor_role_snapshot.sql"
+      - "supabase/migrations/20261211100000_d7_6_audit_history_access.sql"
       - "supabase/tests/d7_4_public_table_acl.sql"
       - "supabase/tests/d7_4_profile_views.sql"
   pull_request:
@@ -36,6 +37,7 @@ on:
       - "supabase/migrations/20261208070000_profile_views.sql"
       - "supabase/migrations/20261210003500_d7_5_protect_super_admin_permissions.sql"
       - "supabase/migrations/20261211070000_d7_6_audit_actor_role_snapshot.sql"
+      - "supabase/migrations/20261211100000_d7_6_audit_history_access.sql"
       - "supabase/tests/d7_4_public_table_acl.sql"
       - "supabase/tests/d7_4_profile_views.sql"
 
@@ -153,6 +155,9 @@ jobs:
 
       - name: Apply D7-6 audit actor role snapshot
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261211070000_d7_6_audit_actor_role_snapshot.sql
+
+      - name: Apply D7-6 audit history access
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261211100000_d7_6_audit_history_access.sql
 
 
       - name: Run abuse resistance harness
