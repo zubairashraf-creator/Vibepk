@@ -494,6 +494,21 @@ SELECT pg_temp.assert_true(
     'grant creates role and permission audit entries'
 );
 
+SELECT pg_temp.assert_true(
+    (SELECT count(*) = 2
+       FROM public.platform_admin_audit_logs
+      WHERE target_user_id = '00000000-0000-4000-8000-000000000004'
+        AND action IN (
+            'platform_admin_role_granted_or_reactivated',
+            'platform_admin_permissions_replaced'
+        )
+        AND actor_user_id = '00000000-0000-4000-8000-000000000001'
+        AND actor_role_at_action = 'super_admin'
+        AND actor_permissions_at_action = ARRAY[]::text[]
+    ),
+    'Super Admin role and permissions snapshot captured for grant audit events'
+);
+
 -- Newly granted manager can view and action the primary report.
 SELECT set_config(
     'request.jwt.claims',
@@ -561,6 +576,16 @@ SELECT public.review_content_report(
     'dismissed',
     'Private CI review note',
     'We reviewed this report and did not find a policy violation.'
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT count(*) = 2
+       FROM public.platform_admin_audit_logs
+      WHERE actor_user_id = '00000000-0000-4000-8000-000000000004'
+        AND actor_role_at_action = 'platform_admin'
+        AND actor_permissions_at_action @> ARRAY['manage_reports']::text[]
+    ),
+    'Platform Admin role and manage_reports permission snapshot captured for report reviews'
 );
 
 SELECT set_config(
