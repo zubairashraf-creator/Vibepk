@@ -19,6 +19,7 @@ on:
       - "supabase/migrations/20261210003500_d7_5_protect_super_admin_permissions.sql"
       - "supabase/migrations/20261211070000_d7_6_audit_actor_role_snapshot.sql"
       - "supabase/migrations/20261211100000_d7_6_audit_history_access.sql"
+      - "supabase/migrations/20261212060000_d7_6_report_resolution_audit_payload.sql"
       - "supabase/tests/d7_6_audit_history.sql"
       - "supabase/tests/d7_4_public_table_acl.sql"
       - "supabase/tests/d7_4_profile_views.sql"
@@ -39,6 +40,7 @@ on:
       - "supabase/migrations/20261210003500_d7_5_protect_super_admin_permissions.sql"
       - "supabase/migrations/20261211070000_d7_6_audit_actor_role_snapshot.sql"
       - "supabase/migrations/20261211100000_d7_6_audit_history_access.sql"
+      - "supabase/migrations/20261212060000_d7_6_report_resolution_audit_payload.sql"
       - "supabase/tests/d7_6_audit_history.sql"
       - "supabase/tests/d7_4_public_table_acl.sql"
       - "supabase/tests/d7_4_profile_views.sql"
@@ -124,6 +126,9 @@ jobs:
 
       - name: Apply reporter resolution summary migration
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261207200000_reporter_resolution_summary.sql
+
+      - name: Apply D7-6 report resolution audit payload
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261212060000_d7_6_report_resolution_audit_payload.sql
 
       - name: Verify D7-4 fixture reproduces column ACL exposure
         run: |

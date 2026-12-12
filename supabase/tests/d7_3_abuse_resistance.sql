@@ -588,6 +588,36 @@ SELECT pg_temp.assert_true(
     'Platform Admin role and manage_reports permission snapshot captured for report reviews'
 );
 
+SELECT pg_temp.assert_true(
+    (SELECT count(*) = 1
+       FROM public.platform_admin_audit_logs
+      WHERE actor_user_id = '00000000-0000-4000-8000-000000000004'
+        AND action = 'content_report_reviewed'
+        AND details ->> 'report_id' = (
+            SELECT report_id::text FROM d7_test_results
+             WHERE test_key = 'primary_report'
+        )
+        AND details ->> 'resolution_summary' =
+            'The reported video was reviewed and removed for violating our content rules.'
+    ),
+    'actioned report public resolution summary is captured in audit details'
+);
+
+SELECT pg_temp.assert_true(
+    (SELECT count(*) = 1
+       FROM public.platform_admin_audit_logs
+      WHERE actor_user_id = '00000000-0000-4000-8000-000000000004'
+        AND action = 'content_report_reviewed'
+        AND details ->> 'report_id' = (
+            SELECT report_id::text FROM d7_test_results
+             WHERE test_key = 'dismissed_report'
+        )
+        AND details ->> 'resolution_summary' =
+            'We reviewed this report and did not find a policy violation.'
+    ),
+    'dismissed report public resolution summary is captured in audit details'
+);
+
 SELECT set_config(
     'request.jwt.claims',
     '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}',
@@ -633,6 +663,90 @@ SELECT pg_temp.assert_true(
     ) = 0,
     'reporter RPC does not expose private review note or reviewer identity'
 );
+
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}',
+    false
+);
+
+INSERT INTO d7_test_results(test_key, report_id)
+VALUES (
+    'rollback_report',
+    public.submit_content_report(
+        '10000000-0000-4000-8000-000000000003',
+        'other',
+        'Audit rollback fixture'
+    )
+);
+
+SELECT set_config(
+    'request.jwt.claims',
+    '{"sub":"00000000-0000-4000-8000-000000000004","role":"authenticated"}',
+    false
+);
+
+CREATE OR REPLACE FUNCTION public.d7_test_reject_report_audit_insert()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF NEW.action = 'content_report_reviewed' THEN
+        RAISE EXCEPTION 'D7_TEST_FORCED_AUDIT_INSERT_FAILURE';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER d7_test_reject_report_audit_insert
+BEFORE INSERT ON public.platform_admin_audit_logs
+FOR EACH ROW
+WHEN (NEW.action = 'content_report_reviewed')
+EXECUTE FUNCTION public.d7_test_reject_report_audit_insert();
+
+SELECT pg_temp.expect_error(
+    format(
+        'SELECT public.review_content_report(%L::uuid, %L, %L, %L)',
+        (SELECT report_id FROM d7_test_results WHERE test_key = 'rollback_report'),
+        'actioned',
+        'Rollback failure test',
+        'This summary must not be committed because audit insert fails.'
+    ),
+    'report review transaction rolls back if audit insert fails',
+    'D7_TEST_FORCED_AUDIT_INSERT_FAILURE'
+);
+
+SELECT pg_temp.assert_true(
+    (
+        SELECT status = 'pending'
+           AND reviewed_at IS NULL
+           AND resolution_summary IS NULL
+        FROM public.content_reports
+        WHERE id = (
+            SELECT report_id FROM d7_test_results
+            WHERE test_key = 'rollback_report'
+        )
+    ),
+    'report update and public summary roll back when audit insert fails'
+);
+
+SELECT pg_temp.assert_true(
+    NOT EXISTS (
+        SELECT 1
+        FROM public.platform_admin_audit_logs
+        WHERE action = 'content_report_reviewed'
+          AND details ->> 'report_id' = (
+              SELECT report_id::text FROM d7_test_results
+              WHERE test_key = 'rollback_report'
+          )
+    ),
+    'failed report review leaves no audit record'
+);
+
+DROP TRIGGER d7_test_reject_report_audit_insert
+ON public.platform_admin_audit_logs;
+
+DROP FUNCTION public.d7_test_reject_report_audit_insert();
 
 SELECT set_config(
     'request.jwt.claims',
@@ -912,6 +1026,7 @@ SELECT pg_temp.expect_error(
     'audit truncate blocked',
     'immutable'
 );
+
 
 
 -- D7-6 audit-history RPC: real authenticated database-role enforcement.
