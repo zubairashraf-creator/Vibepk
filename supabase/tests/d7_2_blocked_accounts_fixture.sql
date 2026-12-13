@@ -6,6 +6,10 @@
 
 \ir d7_3_fixture.sql
 
+-- Supabase authenticated role needs access to auth.uid() in CI.
+GRANT USAGE ON SCHEMA auth TO authenticated;
+GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated;
+
 CREATE TABLE public.comments (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   "user-id" uuid NOT NULL REFERENCES public."Profiles"(id),
