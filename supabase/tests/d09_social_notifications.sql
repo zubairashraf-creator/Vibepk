@@ -109,7 +109,7 @@ INSERT INTO public.comments (
     id, "user-id", "video-id", content
 )
 VALUES (
-    '20000000-0000-4000-8000-000000000001',
+    '21000000-0000-4000-8000-000000000001',
     '00000000-0000-4000-8000-000000000002',
     '10000000-0000-4000-8000-000000000001',
     'D09 top-level comment'
@@ -119,20 +119,20 @@ SELECT pg_temp.assert_true(
     (SELECT count(*) = 1
        FROM public.vibe_notifications
       WHERE recipient_user_id = '00000000-0000-4000-8000-000000000003'
-        AND event_id = 'social:comment:20000000-0000-4000-8000-000000000001'
+        AND event_id = 'social:comment:21000000-0000-4000-8000-000000000001'
         AND event_type = 'comment'),
     'top-level comment notifies video owner'
 );
 
 -- Replay the same top-level comment ID: notification must remain unique.
 DELETE FROM public.comments
-WHERE id = '20000000-0000-4000-8000-000000000001';
+WHERE id = '21000000-0000-4000-8000-000000000001';
 
 INSERT INTO public.comments (
     id, "user-id", "video-id", content
 )
 VALUES (
-    '20000000-0000-4000-8000-000000000001',
+    '21000000-0000-4000-8000-000000000001',
     '00000000-0000-4000-8000-000000000002',
     '10000000-0000-4000-8000-000000000001',
     'D09 top-level comment replay'
@@ -141,7 +141,7 @@ VALUES (
 SELECT pg_temp.assert_true(
     (SELECT count(*) = 1
        FROM public.vibe_notifications
-      WHERE event_id = 'social:comment:20000000-0000-4000-8000-000000000001'),
+      WHERE event_id = 'social:comment:21000000-0000-4000-8000-000000000001'),
     'replayed top-level comment does not duplicate notification'
 );
 
@@ -150,41 +150,41 @@ INSERT INTO public.comments (
     id, "user-id", "video-id", content, "parent-comment-id"
 )
 VALUES (
-    '20000000-0000-4000-8000-000000000002',
+    '21000000-0000-4000-8000-000000000002',
     '00000000-0000-4000-8000-000000000004',
     '10000000-0000-4000-8000-000000000001',
     'D09 reply',
-    '20000000-0000-4000-8000-000000000001'
+    '21000000-0000-4000-8000-000000000001'
 );
 
 SELECT pg_temp.assert_true(
     (SELECT count(*) = 1
        FROM public.vibe_notifications
       WHERE recipient_user_id = '00000000-0000-4000-8000-000000000002'
-        AND event_id = 'social:comment_reply:20000000-0000-4000-8000-000000000002'
+        AND event_id = 'social:comment_reply:21000000-0000-4000-8000-000000000002'
         AND event_type = 'comment_reply'),
     'comment reply notifies parent author'
 );
 
 -- Replay the same reply ID: notification must remain unique.
 DELETE FROM public.comments
-WHERE id = '20000000-0000-4000-8000-000000000002';
+WHERE id = '21000000-0000-4000-8000-000000000002';
 
 INSERT INTO public.comments (
     id, "user-id", "video-id", content, "parent-comment-id"
 )
 VALUES (
-    '20000000-0000-4000-8000-000000000002',
+    '21000000-0000-4000-8000-000000000002',
     '00000000-0000-4000-8000-000000000004',
     '10000000-0000-4000-8000-000000000001',
     'D09 reply replay',
-    '20000000-0000-4000-8000-000000000001'
+    '21000000-0000-4000-8000-000000000001'
 );
 
 SELECT pg_temp.assert_true(
     (SELECT count(*) = 1
        FROM public.vibe_notifications
-      WHERE event_id = 'social:comment_reply:20000000-0000-4000-8000-000000000002'),
+      WHERE event_id = 'social:comment_reply:21000000-0000-4000-8000-000000000002'),
     'replayed comment reply does not duplicate notification'
 );
 
@@ -199,7 +199,7 @@ INSERT INTO public.comments (
     id, "user-id", "video-id", content
 )
 VALUES (
-    '20000000-0000-4000-8000-000000000003',
+    '21000000-0000-4000-8000-000000000003',
     '00000000-0000-4000-8000-000000000003',
     '10000000-0000-4000-8000-000000000001',
     'D09 self comment'
@@ -212,7 +212,7 @@ SELECT pg_temp.assert_true(
     )
     AND NOT EXISTS (
         SELECT 1 FROM public.vibe_notifications
-        WHERE event_id = 'social:comment:20000000-0000-4000-8000-000000000003'
+        WHERE event_id = 'social:comment:21000000-0000-4000-8000-000000000003'
     ),
     'self-like and self-comment do not create notifications'
 );
