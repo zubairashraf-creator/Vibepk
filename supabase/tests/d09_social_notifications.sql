@@ -253,4 +253,10 @@ SELECT pg_temp.assert_true(
     'non-follower activity on private creator does not notify'
 );
 
+-- Remove the synthetic block created by this test so later suites
+-- using the same isolated database start without leaked block state.
+DELETE FROM public.blocked_users
+WHERE blocker_id = '00000000-0000-4000-8000-000000000004'
+  AND blocked_id = '00000000-0000-4000-8000-000000000003';
+
 SELECT 'D09 social notification regression tests passed' AS result;
