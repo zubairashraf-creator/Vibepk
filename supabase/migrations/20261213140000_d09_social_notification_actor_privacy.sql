@@ -250,6 +250,11 @@ EXCEPTION
 END;
 $function$;
 
+-- Remove legacy handlers to prevent duplicate notification processing.
+DROP TRIGGER IF EXISTS notify_social_like_after_insert ON public.likes;
+DROP TRIGGER IF EXISTS notify_social_follow_after_insert ON public.follows;
+DROP TRIGGER IF EXISTS notify_social_comment_after_insert ON public.comments;
+
 -- Attach social notification handlers to their source events.
 DROP TRIGGER IF EXISTS trg_notify_social_like ON public.likes;
 CREATE TRIGGER trg_notify_social_like

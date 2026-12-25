@@ -5,6 +5,34 @@
 
 \ir d7_2_blocked_accounts_fixture.sql
 
+-- Simulate legacy trigger names from the original social notification migration.
+-- D09 must remove these before installing its canonical handlers.
+CREATE SCHEMA d09_legacy_test;
+
+CREATE FUNCTION d09_legacy_test.noop_trigger()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER notify_social_like_after_insert
+AFTER INSERT ON public.likes
+FOR EACH ROW
+EXECUTE FUNCTION d09_legacy_test.noop_trigger();
+
+CREATE TRIGGER notify_social_follow_after_insert
+AFTER INSERT ON public.follows
+FOR EACH ROW
+EXECUTE FUNCTION d09_legacy_test.noop_trigger();
+
+CREATE TRIGGER notify_social_comment_after_insert
+AFTER INSERT ON public.comments
+FOR EACH ROW
+EXECUTE FUNCTION d09_legacy_test.noop_trigger();
+
 -- Reproduce the D7-4 private-profile column required by D09.
 ALTER TABLE public."Profiles"
 ADD COLUMN is_private boolean NOT NULL DEFAULT false;

@@ -37,6 +37,48 @@ SELECT pg_temp.assert_true(
     'like, follow and comment triggers are attached'
 );
 
+-- Legacy trigger names must be gone; exactly one canonical D09
+-- notification trigger must remain on each source table.
+SELECT pg_temp.assert_true(
+    NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgrelid = 'public.likes'::regclass
+          AND tgname = 'notify_social_like_after_insert'
+          AND NOT tgisinternal
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgrelid = 'public.follows'::regclass
+          AND tgname = 'notify_social_follow_after_insert'
+          AND NOT tgisinternal
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgrelid = 'public.comments'::regclass
+          AND tgname = 'notify_social_comment_after_insert'
+          AND NOT tgisinternal
+    )
+    AND (
+        SELECT count(*) = 1 FROM pg_trigger
+        WHERE tgrelid = 'public.likes'::regclass
+          AND tgname = 'trg_notify_social_like'
+          AND NOT tgisinternal
+    )
+    AND (
+        SELECT count(*) = 1 FROM pg_trigger
+        WHERE tgrelid = 'public.follows'::regclass
+          AND tgname = 'trg_notify_social_follow'
+          AND NOT tgisinternal
+    )
+    AND (
+        SELECT count(*) = 1 FROM pg_trigger
+        WHERE tgrelid = 'public.comments'::regclass
+          AND tgname = 'trg_notify_social_comment'
+          AND NOT tgisinternal
+    ),
+    'legacy triggers removed and exactly one canonical trigger remains per table'
+);
+
 -- Like: user 2 likes creator 3's public video.
 INSERT INTO public.likes ("user-id", "video-id")
 VALUES (
