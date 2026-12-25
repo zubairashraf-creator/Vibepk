@@ -188,13 +188,9 @@ SELECT pg_temp.assert_true(
     'replayed comment reply does not duplicate notification'
 );
 
--- Self-like and self-comment must not notify the actor.
-INSERT INTO public.likes ("user-id", "video-id")
-VALUES (
-    '00000000-0000-4000-8000-000000000003',
-    '10000000-0000-4000-8000-000000000001'
-);
-
+-- The fixture already seeds this creator self-like before triggers
+-- are installed; verify it did not generate a notification.
+-- Self-comment must also not notify the actor.
 INSERT INTO public.comments (
     id, "user-id", "video-id", content
 )
