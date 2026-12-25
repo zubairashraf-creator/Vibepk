@@ -1,0 +1,66 @@
+name: D7-2 Blocked Accounts Regression Tests
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/d7-2-blocked-accounts.yml"
+      - "supabase/tests/d7_2_blocked_accounts_fixture.sql"
+      - "supabase/tests/d7_2_blocked_accounts.sql"
+      - "supabase/tests/d7_3_fixture.sql"
+      - "supabase/migrations/20261109010000_blocked_accounts_rls.sql"
+  pull_request:
+    paths:
+      - ".github/workflows/d7-2-blocked-accounts.yml"
+      - "supabase/tests/d7_2_blocked_accounts_fixture.sql"
+      - "supabase/tests/d7_2_blocked_accounts.sql"
+      - "supabase/tests/d7_3_fixture.sql"
+      - "supabase/migrations/20261109010000_blocked_accounts_rls.sql"
+
+permissions:
+  contents: read
+
+jobs:
+  blocked-accounts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: d7_blocked_accounts_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: d7_ci_temporary_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d d7_blocked_accounts_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGDATABASE: d7_blocked_accounts_test
+      PGUSER: postgres
+      PGPASSWORD: d7_ci_temporary_password
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Load isolated synthetic fixture
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/d7_2_blocked_accounts_fixture.sql
+
+      - name: Apply Block and Unblock migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261109010000_blocked_accounts_rls.sql
+
+      - name: Run Block and Unblock regression tests
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/d7_2_blocked_accounts.sql \
+            | tee /tmp/d7-2-blocked-accounts.log
+          grep -Fq "D7-2 BLOCKED-ACCOUNTS REGRESSION TESTS PASSED" \
+            /tmp/d7-2-blocked-accounts.log

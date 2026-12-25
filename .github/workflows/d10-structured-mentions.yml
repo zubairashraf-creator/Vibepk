@@ -1,0 +1,92 @@
+name: D10 Structured Mentions Regression Tests
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/d10-structured-mentions.yml"
+      - "supabase/tests/d10_structured_mentions_fixture.sql"
+      - "supabase/tests/d10_structured_mentions.sql"
+      - "supabase/tests/d09_social_notifications.sql"
+      - "supabase/tests/d7_2_blocked_accounts_fixture.sql"
+      - "supabase/tests/d7_3_fixture.sql"
+      - "supabase/migrations/20261109010000_blocked_accounts_rls.sql"
+      - "supabase/migrations/20261213140000_d09_social_notification_actor_privacy.sql"
+      - "supabase/migrations/20261216000000_d10_structured_mentions.sql"
+  pull_request:
+    paths:
+      - ".github/workflows/d10-structured-mentions.yml"
+      - "supabase/tests/d10_structured_mentions_fixture.sql"
+      - "supabase/tests/d10_structured_mentions.sql"
+      - "supabase/tests/d09_social_notifications.sql"
+      - "supabase/tests/d7_2_blocked_accounts_fixture.sql"
+      - "supabase/tests/d7_3_fixture.sql"
+      - "supabase/migrations/20261109010000_blocked_accounts_rls.sql"
+      - "supabase/migrations/20261213140000_d09_social_notification_actor_privacy.sql"
+      - "supabase/migrations/20261216000000_d10_structured_mentions.sql"
+
+permissions:
+  contents: read
+
+jobs:
+  structured-mentions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: d10_structured_mentions_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: d10_ci_temporary_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d d10_structured_mentions_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGDATABASE: d10_structured_mentions_test
+      PGUSER: postgres
+      PGPASSWORD: d10_ci_temporary_password
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Load isolated synthetic fixture
+        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/d10_structured_mentions_fixture.sql
+
+      - name: Apply Block and Unblock migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261109010000_blocked_accounts_rls.sql
+
+      - name: Apply D09 social notification privacy migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261213140000_d09_social_notification_actor_privacy.sql
+
+      - name: Apply D10 structured mentions migration
+        run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261216000000_d10_structured_mentions.sql
+
+      - name: Run D09 social notification regression tests
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/d09_social_notifications.sql \
+            | tee /tmp/d09-social-notifications.log
+          grep -Fq "D09 social notification regression tests passed" \
+            /tmp/d09-social-notifications.log
+
+      - name: Run D10 regression tests
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/d10_structured_mentions.sql \
+            | tee /tmp/d10-structured-mentions.log
+          grep -Fq "D10 privacy revocation tests passed" \
+            /tmp/d10-structured-mentions.log
+          grep -Fq "D10 recipient-only access tests passed" \
+            /tmp/d10-structured-mentions.log
+          grep -Fq "D10 tag notification preference tests passed" \
+            /tmp/d10-structured-mentions.log
