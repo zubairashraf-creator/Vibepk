@@ -7,6 +7,7 @@ on:
       - ".github/workflows/d10-structured-mentions.yml"
       - "supabase/tests/d10_structured_mentions_fixture.sql"
       - "supabase/tests/d10_structured_mentions.sql"
+      - "supabase/tests/d09_social_notifications.sql"
       - "supabase/tests/d7_2_blocked_accounts_fixture.sql"
       - "supabase/tests/d7_3_fixture.sql"
       - "supabase/migrations/20261109010000_blocked_accounts_rls.sql"
@@ -17,6 +18,7 @@ on:
       - ".github/workflows/d10-structured-mentions.yml"
       - "supabase/tests/d10_structured_mentions_fixture.sql"
       - "supabase/tests/d10_structured_mentions.sql"
+      - "supabase/tests/d09_social_notifications.sql"
       - "supabase/tests/d7_2_blocked_accounts_fixture.sql"
       - "supabase/tests/d7_3_fixture.sql"
       - "supabase/migrations/20261109010000_blocked_accounts_rls.sql"
@@ -68,6 +70,14 @@ jobs:
 
       - name: Apply D10 structured mentions migration
         run: psql -v ON_ERROR_STOP=1 -f supabase/migrations/20261216000000_d10_structured_mentions.sql
+
+      - name: Run D09 social notification regression tests
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f supabase/tests/d09_social_notifications.sql \
+            | tee /tmp/d09-social-notifications.log
+          grep -Fq "D09 social notification regression tests passed" \
+            /tmp/d09-social-notifications.log
 
       - name: Run D10 regression tests
         run: |

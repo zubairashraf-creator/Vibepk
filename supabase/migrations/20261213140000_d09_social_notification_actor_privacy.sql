@@ -78,7 +78,7 @@ BEGIN
     )
     VALUES (
         v_recipient,
-        'social:like:' || NEW.id::text,
+        'social:like:' || NEW."user-id"::text || ':' || NEW."video-id"::text,
         'like',
         'New like',
         COALESCE(v_actor_name, 'Someone') || ' liked your video.'
@@ -140,7 +140,7 @@ BEGIN
     )
     VALUES (
         NEW."following-id",
-        'social:follow:' || NEW.id::text,
+        'social:follow:' || NEW."follower-id"::text || ':' || NEW."following-id"::text,
         'follow',
         'New follower',
         COALESCE(v_actor_name, 'Someone') || ' started following you.'
@@ -249,6 +249,25 @@ EXCEPTION
         RETURN NEW;
 END;
 $function$;
+
+-- Attach social notification handlers to their source events.
+DROP TRIGGER IF EXISTS trg_notify_social_like ON public.likes;
+CREATE TRIGGER trg_notify_social_like
+AFTER INSERT ON public.likes
+FOR EACH ROW
+EXECUTE FUNCTION private.notify_social_like();
+
+DROP TRIGGER IF EXISTS trg_notify_social_follow ON public.follows;
+CREATE TRIGGER trg_notify_social_follow
+AFTER INSERT ON public.follows
+FOR EACH ROW
+EXECUTE FUNCTION private.notify_social_follow();
+
+DROP TRIGGER IF EXISTS trg_notify_social_comment ON public.comments;
+CREATE TRIGGER trg_notify_social_comment
+AFTER INSERT ON public.comments
+FOR EACH ROW
+EXECUTE FUNCTION private.notify_social_comment();
 
 REVOKE ALL ON FUNCTION private.notify_social_like()
 FROM PUBLIC, anon, authenticated, service_role;
